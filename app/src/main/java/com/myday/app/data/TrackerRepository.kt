@@ -103,6 +103,19 @@ class TrackerRepository(
         return previous
     }
 
+    suspend fun day(trackerId: Long, date: LocalDate): Set<Long> = dao.categoriesOn(trackerId, date).toSet()
+
+    /** Adds or removes one category; reads the current state itself, so quick taps never get lost. */
+    suspend fun toggle(trackerId: Long, date: LocalDate, categoryId: Long) {
+        db.withTransaction {
+            val current = dao.categoriesOn(trackerId, date).toSet()
+            dao.clearDay(trackerId, date)
+            val next = if (categoryId in current) current - categoryId else current + categoryId
+            dao.insertEntries(next.map { Entry(trackerId, date, it) })
+        }
+        onChanged()
+    }
+
     fun notes(trackerId: Long): Flow<List<NoteWithPhotos>> = dao.observeNotes(trackerId)
 
     suspend fun note(trackerId: Long, date: LocalDate): NoteWithPhotos? = dao.note(trackerId, date)
