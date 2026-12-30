@@ -22,7 +22,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
@@ -68,6 +68,8 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.datastore.preferences)
     implementation(libs.glance.appwidget)
+    // Glance depends on a WorkManager too old for current R8: release widgets would never load.
+    implementation(libs.work.runtime)
     implementation(libs.exifinterface)
     implementation(libs.coil.compose)
     implementation(libs.serialization.json)

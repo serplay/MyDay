@@ -196,5 +196,6 @@ private fun scheduleMidnightRefresh(context: Context) {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
     // Not a wake-up alarm: nobody sees the widget while the screen is off.
-    context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, midnight.toInstant().toEpochMilli(), intent)
+    context.getSystemService(AlarmManager::class.java)
+        .setWindow(AlarmManager.RTC, midnight.toInstant().toEpochMilli(), 10 * 60 * 1000L, intent)
 }
