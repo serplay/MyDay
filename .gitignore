@@ -9,3 +9,5 @@ local.properties
 *.keystore
 # Reference screenshots of a third-party app: local use only
 /460x1022bb*.webp
+bin/
+keystore.properties

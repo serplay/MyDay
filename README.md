@@ -3,6 +3,13 @@
 Android app for tracking moods, habits and goals as a "year in pixels". Kotlin, Jetpack Compose, Room, Glance.
 All data stays on the phone; the app has no internet permission. Backups are ZIP files the user exports.
 
+![Year overview, tracker, statistics and dark theme](docs/screens.png)
+
+## Download
+
+Get the APK from [Releases](https://github.com/serplay/MyDay/releases/latest). Needs Android 8.0 or newer.
+The interface is in English and Polish.
+
 ## Build
 
     ./gradlew installDebug                                  # build and install on a connected device
@@ -11,6 +18,9 @@ All data stays on the phone; the app has no internet permission. Backups are ZIP
 
 Needs the Android SDK with platform 36. Library versions in `gradle/libs.versions.toml` are the newest that
 still support compileSdk 36.
+
+Release builds are signed only when a `keystore.properties` file (`storeFile`, `alias`, `password`) exists in the
+project root. It is not part of the repository.
 
 ## Layout
 
