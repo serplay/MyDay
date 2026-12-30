@@ -1,5 +1,7 @@
 package com.myday.app.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -7,9 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -61,6 +66,22 @@ fun YearGridCanvas(
     val click by rememberUpdatedState(onDay)
     val style = MaterialTheme.typography.labelSmall.copy(color = Ink)
 
+    // The large grid fills in as a diagonal wave per year; a day edited afterwards pops on its own.
+    val wave = remember(year) { Animatable(if (labels) 0f else 1f) }
+    LaunchedEffect(year) { wave.animateTo(1f, tween(900, easing = Glide)) }
+    val pop = remember { Animatable(1f) }
+    val shown = remember(year) { mutableStateOf(colors) }
+    var changed by remember(year) { mutableStateOf(emptySet<LocalDate>()) }
+    LaunchedEffect(year, colors) {
+        val before = shown.value
+        val edited = (before.keys + colors.keys).filterTo(mutableSetOf()) { before[it] != colors[it] }
+        // Shrink first and only then swap the colours, or the new cell would flash at full size.
+        if (labels && edited.isNotEmpty()) pop.snapTo(0.3f)
+        changed = edited
+        shown.value = colors
+        if (labels && edited.isNotEmpty()) pop.animateTo(1f, bouncy())
+    }
+
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val geometry = remember(maxWidth, density, labels) {
             with(density) {
@@ -99,7 +120,12 @@ fun YearGridCanvas(
             }
             for (m in 1..YearGrid.MONTHS) for (d in 1..YearGrid.DAYS) {
                 val date = YearGrid.dateAt(year, m, d) ?: continue
-                drawDayCell(colors[date].orEmpty(), Offset(geometry.left(m), geometry.top(d)), geometry.cell, labels && date == today)
+                val delay = (m + d) / (YearGrid.MONTHS + YearGrid.DAYS).toFloat() * 0.7f
+                val scale = ((wave.value - delay) / 0.3f).coerceIn(0f, 1f) * (if (date in changed) pop.value else 1f)
+                if (scale <= 0f) continue
+                val size = geometry.cell * scale
+                val inset = (geometry.cell - size) / 2
+                drawDayCell(shown.value[date].orEmpty(), Offset(geometry.left(m) + inset, geometry.top(d) + inset), size, labels && date == today)
             }
         }
     }

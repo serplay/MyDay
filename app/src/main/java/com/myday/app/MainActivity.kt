@@ -10,10 +10,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -24,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -35,6 +41,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.myday.app.ui.components.Glide
+import com.myday.app.ui.components.bouncy
 import com.myday.app.ui.goals.GoalsScreen
 import com.myday.app.ui.goals.GoalsViewModel
 import com.myday.app.ui.home.HomeScreen
@@ -111,6 +119,10 @@ private fun MyDayNavigation(requestedTracker: Long?, onHandled: () -> Unit) {
             nav,
             HomeRoute,
             Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars),
+            enterTransition = { slideInHorizontally(tween(340, easing = Glide)) { it / 6 } + fadeIn(tween(200, delayMillis = 60)) },
+            exitTransition = { fadeOut(tween(110)) },
+            popEnterTransition = { slideInHorizontally(tween(340, easing = Glide)) { -it / 6 } + fadeIn(tween(200, delayMillis = 60)) },
+            popExitTransition = { fadeOut(tween(110)) },
         ) {
             composable<HomeRoute> {
                 HomeScreen(appViewModel { HomeViewModel(it) }, openTracker) { nav.navigate(TemplatesRoute) }
@@ -175,7 +187,13 @@ private fun BottomBar(nav: NavHostController) {
         fun item(selected: Boolean, @DrawableRes icon: Int, @StringRes label: Int, route: Any) = NavigationBarItem(
             selected = selected,
             onClick = { nav.openTab(route) },
-            icon = { androidx.compose.material3.Icon(painterResource(icon), stringResource(label)) },
+            icon = {
+                val hop by animateFloatAsState(if (selected) 1.15f else 1f, bouncy(), label = "tab")
+                androidx.compose.material3.Icon(
+                    painterResource(icon), stringResource(label),
+                    Modifier.graphicsLayer { scaleX = hop; scaleY = hop },
+                )
+            },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Leaf,
                 unselectedIconColor = androidx.compose.ui.graphics.Color(0xFFBDBDBD),

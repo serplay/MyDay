@@ -1,6 +1,8 @@
 package com.myday.app.ui.goals
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -34,10 +34,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -55,11 +57,15 @@ import com.myday.app.ui.components.AppIcon
 import com.myday.app.ui.components.Confetti
 import com.myday.app.ui.components.ConfirmDialog
 import com.myday.app.ui.components.EmptyState
+import com.myday.app.ui.components.Glide
 import com.myday.app.ui.components.IconAction
 import com.myday.app.ui.components.ScreenBar
+import com.myday.app.ui.components.SoftCard
 import com.myday.app.ui.components.Swatch
+import com.myday.app.ui.components.bouncy
 import com.myday.app.ui.components.composeColor
 import com.myday.app.ui.components.firstEmoji
+import com.myday.app.ui.components.popIn
 import com.myday.app.ui.theme.EmptyCell
 import com.myday.app.ui.theme.GoalPink
 import com.myday.app.ui.theme.Leaf
@@ -134,7 +140,9 @@ fun GoalsScreen(model: GoalsViewModel, onBack: () -> Unit) {
                     contentPadding = PaddingValues(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(state.goals, key = { it.goal.id }) { GoalCard(it) { editingId = it.goal.id } }
+                    itemsIndexed(state.goals, key = { _, it -> it.goal.id }) { i, item ->
+                        GoalCard(item, i, Modifier.animateItem().popIn(i)) { editingId = item.goal.id }
+                    }
                 }
             }
         }
@@ -163,9 +171,15 @@ fun GoalsScreen(model: GoalsViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun GoalCard(item: GoalItem, onClick: () -> Unit) =
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.clickable(onClick = onClick).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+private fun GoalCard(item: GoalItem, index: Int, modifier: Modifier, onClick: () -> Unit) {
+    val fill = remember { Animatable(0f) }
+    LaunchedEffect(item.progress.fraction) {
+        fill.animateTo(item.progress.fraction, tween(900, delayMillis = 150 + index.coerceAtMost(7) * 80, easing = Glide))
+    }
+    // The tick lands once the bar is full.
+    val tick by animateFloatAsState(if (item.progress.reached && fill.value > 0.98f) 1f else 0f, bouncy(), label = "tick")
+    SoftCard(modifier, onClick) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Text(item.goal.emoji, style = MaterialTheme.typography.headlineSmall)
                 Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
@@ -177,11 +191,11 @@ private fun GoalCard(item: GoalItem, onClick: () -> Unit) =
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (item.progress.reached) {
-                    AppIcon(R.drawable.ic_check, stringResource(R.string.goal_reached), Modifier.size(32.dp), Leaf)
+                    AppIcon(R.drawable.ic_check, stringResource(R.string.goal_reached), Modifier.size(32.dp).graphicsLayer { scaleX = tick; scaleY = tick; rotationZ = (1 - tick) * -45f }, Leaf)
                 }
             }
             LinearProgressIndicator(
-                { item.progress.fraction },
+                { fill.value },
                 Modifier.fillMaxWidth().height(7.dp),
                 color = if (item.progress.reached) Leaf else GoalPink,
                 trackColor = EmptyCell,
@@ -189,6 +203,7 @@ private fun GoalCard(item: GoalItem, onClick: () -> Unit) =
             )
         }
     }
+}
 
 @Composable
 private fun GoalDialog(

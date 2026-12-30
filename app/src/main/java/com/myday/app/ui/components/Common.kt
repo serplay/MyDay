@@ -2,6 +2,10 @@ package com.myday.app.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -82,7 +87,23 @@ fun EmptyState(text: String, modifier: Modifier = Modifier, title: String? = nul
         Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         Alignment.CenterHorizontally,
     ) {
-        Icon(painterResource(R.drawable.ic_logo), null, Modifier.size(72.dp), Color.Unspecified)
+        val beat by rememberInfiniteTransition(label = "heart").animateFloat(
+            1f, 1f,
+            infiniteRepeatable(keyframes {
+                durationMillis = 2200
+                1f at 0 using Glide
+                1.12f at 180 using Glide
+                1f at 380 using Glide
+                1.08f at 560 using Glide
+                1f at 800
+            }),
+            label = "beat",
+        )
+        Icon(
+            painterResource(R.drawable.ic_logo), null,
+            Modifier.size(80.dp).graphicsLayer { scaleX = beat; scaleY = beat },
+            Color.Unspecified,
+        )
         if (title != null) Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         action()

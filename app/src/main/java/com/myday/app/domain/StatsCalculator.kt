@@ -2,6 +2,8 @@ package com.myday.app.domain
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import kotlin.math.atan2
+import kotlin.math.hypot
 
 data class LoggedDay(val date: LocalDate, val categoryId: Long)
 
@@ -35,4 +37,20 @@ class StatsCalculator(private val entries: List<LoggedDay>) {
             return (0..steps).map { it * step }
         }
     }
+}
+
+/**
+ * Index of the donut slice at ([dx], [dy]) from the centre, or null outside the ring.
+ * Slices run clockwise from twelve o'clock.
+ */
+fun sliceAt(dx: Float, dy: Float, inner: Float, outer: Float, values: List<Int>): Int? {
+    val total = values.sum()
+    if (total <= 0 || hypot(dx, dy) !in inner..outer) return null
+    val turn = (Math.toDegrees(atan2(dy, dx).toDouble()) + 90 + 360) % 360 / 360 * total
+    var end = 0
+    values.forEachIndexed { i, value ->
+        end += value
+        if (turn < end) return i
+    }
+    return values.lastIndex
 }

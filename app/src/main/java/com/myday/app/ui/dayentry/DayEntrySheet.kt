@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -53,8 +53,7 @@ import com.myday.app.R
 import com.myday.app.container
 import com.myday.app.data.TrackerRow
 import com.myday.app.ui.components.AppIcon
-import com.myday.app.ui.components.Swatch
-import com.myday.app.ui.components.composeColor
+import com.myday.app.ui.components.CategoryChip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
@@ -134,17 +133,12 @@ fun DayEntrySheet(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.categories.forEach { category ->
                     val on = category.id in selected
-                    FilterChip(
-                        selected = on,
-                        enabled = loaded,
-                        onClick = { selected = ArrayList(if (on) selected - category.id else selected + category.id) },
-                        label = { Text(category.name) },
-                        leadingIcon = { Swatch(category.composeColor) },
-                        trailingIcon = if (on) ({ AppIcon(R.drawable.ic_check, null, Modifier.size(18.dp)) }) else null,
-                    )
+                    CategoryChip(category, on, loaded) {
+                        selected = ArrayList(if (on) selected - category.id else selected + category.id)
+                    }
                 }
             }
-            if (selected.isNotEmpty()) {
+            AnimatedVisibility(selected.isNotEmpty()) {
                 TextButton({ selected = ArrayList() }) { Text(stringResource(R.string.clear_selection)) }
             }
             OutlinedTextField(

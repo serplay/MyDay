@@ -1,6 +1,6 @@
 package com.myday.app.ui.home
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -12,17 +12,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,13 +49,17 @@ import com.myday.app.AppContainer
 import com.myday.app.R
 import com.myday.app.data.TrackerRow
 import com.myday.app.ui.components.AppIcon
+import com.myday.app.ui.components.CategoryChip
 import com.myday.app.ui.components.EmptyState
 import com.myday.app.ui.components.IconAction
+import com.myday.app.ui.components.SoftCard
 import com.myday.app.ui.components.Swatch
 import com.myday.app.ui.components.YearGridCanvas
 import com.myday.app.ui.components.YearSwitcher
 import com.myday.app.ui.components.composeColor
 import com.myday.app.ui.components.dayColors
+import com.myday.app.ui.components.popIn
+import com.myday.app.ui.components.pressScale
 import com.myday.app.ui.components.rememberToday
 import com.myday.app.ui.theme.Leaf
 import kotlinx.coroutines.Dispatchers
@@ -142,7 +143,14 @@ fun HomeScreen(model: HomeViewModel, onTracker: (Long, Int) -> Unit, onTemplates
         },
         floatingActionButton = {
             if (!state?.tiles.isNullOrEmpty()) {
-                FloatingActionButton({ quickLog = true }, shape = CircleShape, containerColor = MaterialTheme.colorScheme.surface) {
+                val press = remember { MutableInteractionSource() }
+                FloatingActionButton(
+                    { quickLog = true },
+                    Modifier.pressScale(press, 0.85f),
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    interactionSource = press,
+                ) {
                     AppIcon(R.drawable.ic_bolt, stringResource(R.string.quick_log), Modifier.size(30.dp), Leaf)
                 }
             }
@@ -162,8 +170,8 @@ fun HomeScreen(model: HomeViewModel, onTracker: (Long, Int) -> Unit, onTemplates
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(state.tiles, key = { it.row.tracker.id }) { tile ->
-                    Tile(tile, state.year, today) { onTracker(tile.row.tracker.id, state.year) }
+                itemsIndexed(state.tiles, key = { _, it -> it.row.tracker.id }) { i, tile ->
+                    Tile(tile, state.year, today, Modifier.animateItem().popIn(i)) { onTracker(tile.row.tracker.id, state.year) }
                 }
             }
         }
@@ -177,12 +185,9 @@ fun HomeScreen(model: HomeViewModel, onTracker: (Long, Int) -> Unit, onTemplates
 }
 
 @Composable
-private fun Tile(tile: TrackerTile, year: Int, today: LocalDate, onClick: () -> Unit) =
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(1.dp),
-    ) {
-        Column(Modifier.clickable(onClick = onClick).padding(10.dp), Arrangement.spacedBy(6.dp)) {
+private fun Tile(tile: TrackerTile, year: Int, today: LocalDate, modifier: Modifier, onClick: () -> Unit) =
+    SoftCard(modifier, onClick) {
+        Column(Modifier.padding(12.dp), Arrangement.spacedBy(6.dp)) {
             Text(
                 "${tile.row.tracker.name}${tile.row.tracker.emoji}",
                 style = MaterialTheme.typography.bodyMedium,
@@ -217,12 +222,9 @@ private fun QuickLogSheet(
                 Text("${tile.row.tracker.name} ${tile.row.tracker.emoji}", style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tile.row.categories.forEach { category ->
-                        FilterChip(
-                            selected = category.id in tile.logged[today].orEmpty(),
-                            onClick = { onToggle(tile.row.tracker.id, today, category.id) },
-                            label = { Text(category.name) },
-                            leadingIcon = { Swatch(category.composeColor, 16.dp) },
-                        )
+                        CategoryChip(category, category.id in tile.logged[today].orEmpty()) {
+                            onToggle(tile.row.tracker.id, today, category.id)
+                        }
                     }
                 }
             }

@@ -1,0 +1,311 @@
+package com.myday.app.ui.tracker
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.myday.app.AppContainer
+import com.myday.app.R
+import com.myday.app.data.Category
+import com.myday.app.data.Entry
+import com.myday.app.data.TrackerRow
+import com.myday.app.domain.YearGrid
+import com.myday.app.ui.components.AppIcon
+import com.myday.app.ui.components.CategoryDialog
+import com.myday.app.ui.components.ConfirmDialog
+import com.myday.app.ui.components.GRID_HEADER_HEIGHT
+import com.myday.app.ui.components.GRID_LABEL_WIDTH
+import com.myday.app.ui.components.IconAction
+import com.myday.app.ui.components.MonthCalendar
+import com.myday.app.ui.components.SlideSwap
+import com.myday.app.ui.components.Swatch
+import com.myday.app.ui.components.YearGridCanvas
+import com.myday.app.ui.components.YearSwitcher
+import com.myday.app.ui.components.composeColor
+import com.myday.app.ui.components.dayColors
+import com.myday.app.ui.components.popIn
+import com.myday.app.ui.components.pressScale
+import com.myday.app.ui.components.rememberToday
+import com.myday.app.ui.dayentry.DayEntrySheet
+import com.myday.app.ui.theme.Palette
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+/** [row] is null once the tracker no longer exists. */
+data class TrackerState(
+    val row: TrackerRow?,
+    val year: Int,
+    val entries: List<Entry>,
+    val days: Map<LocalDate, List<Color>>,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TrackerViewModel(private val container: AppContainer, private val trackerId: Long, startYear: Int) : ViewModel() {
+    private val repo = container.repository
+    private val year = MutableStateFlow(startYear)
+    private val undoStack = MutableStateFlow<List<Pair<LocalDate, Set<Long>>>>(emptyList())
+
+    val state: StateFlow<TrackerState?> = year.flatMapLatest { y -> repo.entries(trackerId, y).map { y to it } }
+        .combine(repo.tracker(trackerId)) { (y, entries), row ->
+            TrackerState(row, y, entries, dayColors(entries, row?.categories.orEmpty()))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val canUndo: StateFlow<Boolean> = undoStack.map { it.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun showYear(value: Int) { year.value = value }
+
+    fun setDay(date: LocalDate, categories: Set<Long>) {
+        container.scope.launch {
+            val before = repo.setDay(trackerId, date, categories)
+            if (before != categories) undoStack.value = (undoStack.value + (date to before)).takeLast(50)
+        }
+    }
+
+    /** Reverts the latest day change and shows the year it belongs to. */
+    fun undo() {
+        val (date, categories) = undoStack.value.lastOrNull() ?: return
+        undoStack.value = undoStack.value.dropLast(1)
+        year.value = date.year
+        container.scope.launch { repo.setDay(trackerId, date, categories) }
+    }
+
+    fun saveCategory(existing: Category?, name: String, color: Long) {
+        container.scope.launch {
+            if (existing == null) repo.addCategory(trackerId, name, color)
+            else repo.updateCategory(existing.copy(name = name, color = color))
+        }
+    }
+
+    suspend fun entryCount(categoryId: Long): Int = repo.entryCount(categoryId)
+    fun deleteCategory(id: Long) { container.scope.launch { repo.deleteCategory(id) } }
+    fun deleteTracker() { container.scope.launch { repo.deleteTracker(trackerId) } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrackerScreen(
+    model: TrackerViewModel,
+    onBack: () -> Unit,
+    onStats: (Int) -> Unit,
+    onNotes: () -> Unit,
+    onGoals: (Int) -> Unit,
+    onEdit: () -> Unit,
+) {
+    val state = model.state.collectAsStateWithLifecycle().value
+    val canUndo by model.canUndo.collectAsStateWithLifecycle()
+    val today = rememberToday()
+    val scope = rememberCoroutineScope()
+
+    var calendar by rememberSaveable { mutableStateOf(false) }
+    var openDay by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var addCategory by rememberSaveable { mutableStateOf(false) }
+    var editCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var categoryToDelete by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+
+    val deleted = state != null && state.row == null
+    LaunchedEffect(deleted) { if (deleted) onBack() }
+    val row = state?.row
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        row?.tracker?.let { it.name + it.emoji }.orEmpty(),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = { IconAction(R.drawable.ic_chevron_left, R.string.back, onClick = onBack) },
+                actions = {
+                    IconAction(R.drawable.ic_undo, R.string.undo, enabled = canUndo, onClick = model::undo)
+                    if (calendar) IconAction(R.drawable.ic_grid, R.string.show_year) { calendar = false }
+                    else IconAction(R.drawable.ic_calendar, R.string.show_calendar) { calendar = true }
+                    IconAction(R.drawable.ic_chart, R.string.statistics) { state?.let { onStats(it.year) } }
+                    IconAction(R.drawable.ic_more, R.string.more) { menu = true }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text(stringResource(R.string.notes_and_images)) }, { menu = false; onNotes() })
+                        DropdownMenuItem({ Text(stringResource(R.string.goals)) }, { menu = false; state?.let { onGoals(it.year) } })
+                        DropdownMenuItem({ Text(stringResource(R.string.edit_tracker)) }, { menu = false; onEdit() })
+                        DropdownMenuItem(
+                            { Text(stringResource(R.string.delete_tracker), color = MaterialTheme.colorScheme.error) },
+                            { menu = false; confirmDelete = true },
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+        floatingActionButton = {
+            if (row != null) {
+                val press = remember { MutableInteractionSource() }
+                FloatingActionButton(
+                    { openDay = today },
+                    Modifier.pressScale(press, 0.85f),
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    interactionSource = press,
+                ) {
+                    AppIcon(R.drawable.ic_add, stringResource(R.string.log_today))
+                }
+            }
+        },
+    ) { padding ->
+        if (state == null || row == null) return@Scaffold
+        Surface(
+            Modifier.fillMaxSize().padding(padding).padding(8.dp),
+            shape = MaterialTheme.shapes.medium,
+        ) {
+            Column(Modifier.padding(start = 6.dp, end = 4.dp)) {
+                Box(Modifier.align(Alignment.CenterHorizontally)) {
+                    YearSwitcher(state.year, today.year, model::showYear)
+                }
+                Row(Modifier.weight(1f)) {
+                    SlideSwap(calendar, forward = calendar, Modifier.weight(1f)) { month ->
+                        if (month) {
+                            val names = remember(state) {
+                                val byId = row.categories.associate { it.id to it.name }
+                                state.entries.groupBy({ it.date }, { byId[it.categoryId] })
+                                    .mapValues { (_, v) -> v.filterNotNull().joinToString() }
+                            }
+                            val empty = stringResource(R.string.not_logged)
+                            androidx.compose.runtime.key(state.year) {
+                                MonthCalendar(
+                                    state.year, state.days, today,
+                                    { names[it].orEmpty().ifEmpty { empty } },
+                                    { openDay = it },
+                                    Modifier.padding(start = 6.dp),
+                                )
+                            }
+                        } else {
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                // Shrink the grid to show the whole year at once, unless cells would get too small to tap.
+                                val fitted = GRID_LABEL_WIDTH + (maxHeight - GRID_HEADER_HEIGHT - 4.dp) / YearGrid.DAYS * YearGrid.MONTHS
+                                val gridWidth = minOf(fitted, maxWidth)
+                                val fits = fitted >= GRID_LABEL_WIDTH + 17.dp * YearGrid.MONTHS
+                                Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Alignment.TopCenter) {
+                                    YearGridCanvas(
+                                        state.year, state.days, today,
+                                        if (fits) Modifier.width(gridWidth) else Modifier,
+                                        labels = true,
+                                    ) { if (it <= today) openDay = it }
+                                }
+                            }
+                        }
+                    }
+                    Legend(row.categories, { editCategoryId = it.id }, { addCategory = true })
+                }
+            }
+        }
+    }
+
+    if (row == null) return
+    openDay?.let { date -> DayEntrySheet(row, date, { openDay = null }) { model.setDay(date, it) } }
+    if (addCategory) {
+        val unused = Palette.firstOrNull { c -> row.categories.none { it.color == c } } ?: Palette.first()
+        CategoryDialog(null, unused, { addCategory = false }) { name, color -> model.saveCategory(null, name, color) }
+    }
+    row.categories.firstOrNull { it.id == editCategoryId }?.let { category ->
+        val delete = { scope.launch { categoryToDelete = category.id to model.entryCount(category.id) }; Unit }
+        CategoryDialog(
+            category.name, category.color, { editCategoryId = null },
+            onDelete = if (row.categories.size > 1) delete else null,
+        ) { name, color -> model.saveCategory(category, name, color) }
+    }
+    categoryToDelete?.let { (id, count) ->
+        ConfirmDialog(
+            stringResource(R.string.delete_category_title),
+            pluralStringResource(R.plurals.delete_category_text, count, count),
+            stringResource(R.string.delete),
+            { categoryToDelete = null },
+        ) { model.deleteCategory(id) }
+    }
+    if (confirmDelete) {
+        ConfirmDialog(
+            stringResource(R.string.delete_tracker_title),
+            stringResource(R.string.delete_tracker_text),
+            stringResource(R.string.delete),
+            { confirmDelete = false },
+            model::deleteTracker,
+        )
+    }
+}
+
+@Composable
+private fun Legend(categories: List<Category>, onCategory: (Category) -> Unit, onAdd: () -> Unit) =
+    Column(
+        Modifier.width(84.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 88.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val editLabel = stringResource(R.string.edit_category)
+        categories.forEachIndexed { i, category ->
+            Column(
+                Modifier.popIn(i).clickable(onClickLabel = editLabel) { onCategory(category) }.padding(vertical = 6.dp).width(80.dp),
+                Arrangement.spacedBy(5.dp),
+                Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    category.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Swatch(category.composeColor, 22.dp)
+            }
+        }
+        IconAction(R.drawable.ic_add, R.string.add_category, onClick = onAdd)
+    }

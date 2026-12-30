@@ -1,6 +1,7 @@
 package com.myday.app.ui.tracker
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,11 +57,14 @@ import com.myday.app.ui.components.GRID_HEADER_HEIGHT
 import com.myday.app.ui.components.GRID_LABEL_WIDTH
 import com.myday.app.ui.components.IconAction
 import com.myday.app.ui.components.MonthCalendar
+import com.myday.app.ui.components.SlideSwap
 import com.myday.app.ui.components.Swatch
 import com.myday.app.ui.components.YearGridCanvas
 import com.myday.app.ui.components.YearSwitcher
 import com.myday.app.ui.components.composeColor
 import com.myday.app.ui.components.dayColors
+import com.myday.app.ui.components.popIn
+import com.myday.app.ui.components.pressScale
 import com.myday.app.ui.components.rememberToday
 import com.myday.app.ui.dayentry.DayEntrySheet
 import com.myday.app.ui.theme.Palette
@@ -187,7 +191,14 @@ fun TrackerScreen(
         },
         floatingActionButton = {
             if (row != null) {
-                FloatingActionButton({ openDay = today }, shape = CircleShape, containerColor = MaterialTheme.colorScheme.surface) {
+                val press = remember { MutableInteractionSource() }
+                FloatingActionButton(
+                    { openDay = today },
+                    Modifier.pressScale(press, 0.85f),
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    interactionSource = press,
+                ) {
                     AppIcon(R.drawable.ic_add, stringResource(R.string.log_today))
                 }
             }
@@ -203,33 +214,35 @@ fun TrackerScreen(
                     YearSwitcher(state.year, today.year, model::showYear)
                 }
                 Row(Modifier.weight(1f)) {
-                    if (calendar) {
-                        val names = remember(state) {
-                            val byId = row.categories.associate { it.id to it.name }
-                            state.entries.groupBy({ it.date }, { byId[it.categoryId] })
-                                .mapValues { (_, v) -> v.filterNotNull().joinToString() }
-                        }
-                        val empty = stringResource(R.string.not_logged)
-                        androidx.compose.runtime.key(state.year) {
-                            MonthCalendar(
-                                state.year, state.days, today,
-                                { names[it].orEmpty().ifEmpty { empty } },
-                                { openDay = it },
-                                Modifier.weight(1f).padding(start = 6.dp),
-                            )
-                        }
-                    } else {
-                        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                            // Shrink the grid to show the whole year at once, unless cells would get too small to tap.
-                            val fitted = GRID_LABEL_WIDTH + (maxHeight - GRID_HEADER_HEIGHT - 4.dp) / YearGrid.DAYS * YearGrid.MONTHS
-                            val gridWidth = minOf(fitted, maxWidth)
-                            val fits = fitted >= GRID_LABEL_WIDTH + 17.dp * YearGrid.MONTHS
-                            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Alignment.TopCenter) {
-                                YearGridCanvas(
+                    SlideSwap(calendar, forward = calendar, Modifier.weight(1f)) { month ->
+                        if (month) {
+                            val names = remember(state) {
+                                val byId = row.categories.associate { it.id to it.name }
+                                state.entries.groupBy({ it.date }, { byId[it.categoryId] })
+                                    .mapValues { (_, v) -> v.filterNotNull().joinToString() }
+                            }
+                            val empty = stringResource(R.string.not_logged)
+                            androidx.compose.runtime.key(state.year) {
+                                MonthCalendar(
                                     state.year, state.days, today,
-                                    if (fits) Modifier.width(gridWidth) else Modifier,
-                                    labels = true,
-                                ) { if (it <= today) openDay = it }
+                                    { names[it].orEmpty().ifEmpty { empty } },
+                                    { openDay = it },
+                                    Modifier.padding(start = 6.dp),
+                                )
+                            }
+                        } else {
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                // Shrink the grid to show the whole year at once, unless cells would get too small to tap.
+                                val fitted = GRID_LABEL_WIDTH + (maxHeight - GRID_HEADER_HEIGHT - 4.dp) / YearGrid.DAYS * YearGrid.MONTHS
+                                val gridWidth = minOf(fitted, maxWidth)
+                                val fits = fitted >= GRID_LABEL_WIDTH + 17.dp * YearGrid.MONTHS
+                                Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Alignment.TopCenter) {
+                                    YearGridCanvas(
+                                        state.year, state.days, today,
+                                        if (fits) Modifier.width(gridWidth) else Modifier,
+                                        labels = true,
+                                    ) { if (it <= today) openDay = it }
+                                }
                             }
                         }
                     }
@@ -278,9 +291,9 @@ private fun Legend(categories: List<Category>, onCategory: (Category) -> Unit, o
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val editLabel = stringResource(R.string.edit_category)
-        categories.forEach { category ->
+        categories.forEachIndexed { i, category ->
             Column(
-                Modifier.clickable(onClickLabel = editLabel) { onCategory(category) }.padding(vertical = 6.dp).width(80.dp),
+                Modifier.popIn(i).clickable(onClickLabel = editLabel) { onCategory(category) }.padding(vertical = 6.dp).width(80.dp),
                 Arrangement.spacedBy(5.dp),
                 Alignment.CenterHorizontally,
             ) {

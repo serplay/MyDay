@@ -6,6 +6,7 @@ import com.myday.app.domain.LoggedDay
 import com.myday.app.domain.StatsCalculator
 import com.myday.app.domain.Templates
 import com.myday.app.domain.YearGrid
+import com.myday.app.domain.sliceAt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -73,6 +74,17 @@ class DomainTest {
             assertTrue(ticks.last() >= max)
             assertTrue(ticks.size in 5..11)
         }
+    }
+
+    @Test fun tappedSliceMatchesTheDrawnOne() {
+        val values = listOf(1, 1, 2) // quarter, quarter, half, clockwise from the top
+        assertEquals(0, sliceAt(5f, -5f, 2f, 10f, values))
+        assertEquals(1, sliceAt(5f, 5f, 2f, 10f, values))
+        assertEquals(2, sliceAt(-5f, 5f, 2f, 10f, values))
+        assertEquals(2, sliceAt(-5f, -5f, 2f, 10f, values))
+        assertNull(sliceAt(0f, 1f, 2f, 10f, values))
+        assertNull(sliceAt(9f, 9f, 2f, 10f, values))
+        assertNull(sliceAt(5f, 5f, 2f, 10f, emptyList()))
     }
 
     @Test fun goalCountsDaysInItsYearOnly() {

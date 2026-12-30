@@ -1,6 +1,5 @@
 package com.myday.app.ui.tracker
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,10 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -27,8 +24,10 @@ import com.myday.app.R
 import com.myday.app.ui.components.EmptyState
 import com.myday.app.ui.components.IconAction
 import com.myday.app.ui.components.ScreenBar
+import com.myday.app.ui.components.SoftCard
 import com.myday.app.ui.components.Swatch
 import com.myday.app.ui.components.composeColor
+import com.myday.app.ui.components.popIn
 import com.myday.app.ui.home.HomeViewModel
 
 @Composable
@@ -51,10 +50,10 @@ fun TrackerListScreen(model: HomeViewModel, onTracker: (Long, Int) -> Unit, onTe
                 contentPadding = PaddingValues(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(state.tiles, key = { it.row.tracker.id }) { tile ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                itemsIndexed(state.tiles, key = { _, it -> it.row.tracker.id }) { i, tile ->
+                    SoftCard(Modifier.animateItem().popIn(i), { onTracker(tile.row.tracker.id, state.year) }) {
                         Row(
-                            Modifier.fillMaxWidth().clickable { onTracker(tile.row.tracker.id, state.year) }.padding(16.dp),
+                            Modifier.fillMaxWidth().padding(16.dp),
                             Arrangement.spacedBy(14.dp),
                             Alignment.CenterVertically,
                         ) {

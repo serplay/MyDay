@@ -1,5 +1,7 @@
 package com.myday.app.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,12 +92,17 @@ fun MonthCalendar(
                             } else {
                                 val date = month.atDay(day)
                                 val fill = colors[date].orEmpty()
+                                val pop = remember { Animatable(1f) }
+                                val shown by popOnChange(fill, pop)
                                 val label = "${date.format(dateFormat)}, ${describe(date)}"
                                 Box(
                                     slot
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable(enabled = date <= today) { onDay(date) }
-                                        .drawBehind { drawDayCell(fill, Offset.Zero, size.width, date == today) }
+                                        .drawBehind {
+                                            val side = size.width * pop.value
+                                            drawDayCell(shown, Offset((size.width - side) / 2, (size.width - side) / 2), side, date == today)
+                                        }
                                         .semantics { contentDescription = label },
                                     Alignment.Center,
                                 ) {
@@ -109,4 +120,18 @@ fun MonthCalendar(
             }
         }
     }
+}
+
+/** Colours to draw: a new [value] is shown once [pop] has shrunk, then the cell hops back. */
+@Composable
+private fun popOnChange(value: List<Color>, pop: Animatable<Float, AnimationVector1D>): State<List<Color>> {
+    val last = remember { mutableStateOf(value) }
+    LaunchedEffect(value) {
+        if (last.value != value) {
+            pop.snapTo(0.4f)
+            last.value = value
+            pop.animateTo(1f, bouncy())
+        }
+    }
+    return last
 }

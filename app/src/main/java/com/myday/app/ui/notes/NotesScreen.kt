@@ -1,6 +1,5 @@
 package com.myday.app.ui.notes
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,9 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -37,8 +34,10 @@ import com.myday.app.data.TrackerRow
 import com.myday.app.ui.components.EmptyState
 import com.myday.app.ui.components.IconAction
 import com.myday.app.ui.components.ScreenBar
+import com.myday.app.ui.components.SoftCard
 import com.myday.app.ui.components.Swatch
 import com.myday.app.ui.components.dayColors
+import com.myday.app.ui.components.popIn
 import com.myday.app.ui.dayentry.DayEntrySheet
 import com.myday.app.ui.dayentry.PhotoThumbnail
 import com.myday.app.ui.dayentry.PhotoViewer
@@ -95,10 +94,10 @@ fun NotesScreen(model: NotesViewModel, onBack: () -> Unit) {
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(if (newestFirst) state.notes else state.notes.asReversed(), key = { it.note.id }) { item ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            itemsIndexed(if (newestFirst) state.notes else state.notes.asReversed(), key = { _, it -> it.note.id }) { i, item ->
+                SoftCard(Modifier.animateItem().popIn(i), { openDay = item.note.date }) {
                     Row(
-                        Modifier.fillMaxWidth().clickable { openDay = item.note.date }.padding(16.dp),
+                        Modifier.fillMaxWidth().padding(16.dp),
                         Arrangement.spacedBy(12.dp),
                     ) {
                         Column(Modifier.weight(1f), Arrangement.spacedBy(14.dp)) {
