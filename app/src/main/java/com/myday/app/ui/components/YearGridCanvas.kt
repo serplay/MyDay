@@ -16,10 +16,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -38,6 +40,9 @@ import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
+
+val GRID_LABEL_WIDTH = 22.dp
+val GRID_HEADER_HEIGHT = 20.dp
 
 /** The whole year in a single canvas: the home screen shows many of these at once. */
 @Composable
@@ -59,7 +64,7 @@ fun YearGridCanvas(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val geometry = remember(maxWidth, density, labels) {
             with(density) {
-                GridGeometry(maxWidth.toPx(), if (labels) 22.dp.toPx() else 0f, if (labels) 20.dp.toPx() else 0f)
+                GridGeometry(maxWidth.toPx(), if (labels) GRID_LABEL_WIDTH.toPx() else 0f, if (labels) GRID_HEADER_HEIGHT.toPx() else 0f)
             }
         }
         val tap = if (onDay == null) Modifier else Modifier.pointerInput(geometry, year) {
@@ -69,6 +74,8 @@ fun YearGridCanvas(
             Modifier
                 .fillMaxWidth()
                 .height(with(density) { geometry.height.toDp() })
+                // Kept as a texture, so scrolling does not redraw hundreds of cells per frame.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .semantics { contentDescription = description }
                 .then(tap),
         ) {

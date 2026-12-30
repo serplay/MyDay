@@ -3,6 +3,7 @@ package com.myday.app.ui.tracker
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -47,9 +48,12 @@ import com.myday.app.R
 import com.myday.app.data.Category
 import com.myday.app.data.Entry
 import com.myday.app.data.TrackerRow
+import com.myday.app.domain.YearGrid
 import com.myday.app.ui.components.AppIcon
 import com.myday.app.ui.components.CategoryDialog
 import com.myday.app.ui.components.ConfirmDialog
+import com.myday.app.ui.components.GRID_HEADER_HEIGHT
+import com.myday.app.ui.components.GRID_LABEL_WIDTH
 import com.myday.app.ui.components.IconAction
 import com.myday.app.ui.components.MonthCalendar
 import com.myday.app.ui.components.Swatch
@@ -215,8 +219,18 @@ fun TrackerScreen(
                             )
                         }
                     } else {
-                        Box(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 88.dp)) {
-                            YearGridCanvas(state.year, state.days, today, labels = true) { if (it <= today) openDay = it }
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                            // Shrink the grid to show the whole year at once, unless cells would get too small to tap.
+                            val fitted = GRID_LABEL_WIDTH + (maxHeight - GRID_HEADER_HEIGHT - 4.dp) / YearGrid.DAYS * YearGrid.MONTHS
+                            val gridWidth = minOf(fitted, maxWidth)
+                            val fits = fitted >= GRID_LABEL_WIDTH + 17.dp * YearGrid.MONTHS
+                            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Alignment.TopCenter) {
+                                YearGridCanvas(
+                                    state.year, state.days, today,
+                                    if (fits) Modifier.width(gridWidth) else Modifier,
+                                    labels = true,
+                                ) { if (it <= today) openDay = it }
+                            }
                         }
                     }
                     Legend(row.categories, { editCategoryId = it.id }, { addCategory = true })

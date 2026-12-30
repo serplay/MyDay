@@ -19,6 +19,7 @@ import com.myday.app.widget.updateTrackerWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MyDayApp : Application() {
@@ -28,7 +29,10 @@ class MyDayApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        container.scope.launch { container.repository.cleanUpPhotos() }
+        container.scope.launch {
+            container.reminders.restoreIfMissing(container.settings.reminder.first())
+            container.repository.cleanUpPhotos()
+        }
     }
 }
 

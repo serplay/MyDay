@@ -15,20 +15,32 @@ fun nextOccurrence(now: ZonedDateTime, time: LocalTime): ZonedDateTime {
     return if (today.isAfter(now)) today else now.toLocalDate().plusDays(1).atTime(time).atZone(now.zone)
 }
 
-/** Inexact daily alarm: no special permission, the system may shift it by a few minutes. */
+/** Daily alarm within ten minutes of the chosen time, which needs no exact-alarm permission. */
 class ReminderScheduler(private val context: Context) {
     private val alarms = context.getSystemService(AlarmManager::class.java)
 
     fun apply(settings: ReminderSettings) {
-        val intent = PendingIntent.getBroadcast(
-            context, 0, Intent(context, ReminderReceiver::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val intent = checkNotNull(alarmIntent(PendingIntent.FLAG_UPDATE_CURRENT))
         if (!settings.enabled) {
             alarms.cancel(intent)
+            intent.cancel()
             return
         }
         val next = nextOccurrence(ZonedDateTime.now(ZoneId.systemDefault()), settings.time)
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toInstant().toEpochMilli(), intent)
+        alarms.setWindow(AlarmManager.RTC_WAKEUP, next.toInstant().toEpochMilli(), WINDOW_MILLIS, intent)
+    }
+
+    /** Force-stopping the app drops its alarms; this puts a missing one back without moving a pending one. */
+    fun restoreIfMissing(settings: ReminderSettings) {
+        if (settings.enabled && alarmIntent(PendingIntent.FLAG_NO_CREATE) == null) apply(settings)
+    }
+
+    private fun alarmIntent(flag: Int): PendingIntent? = PendingIntent.getBroadcast(
+        context, 0, Intent(context, ReminderReceiver::class.java), flag or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private companion object {
+        /** The shortest window Android honours. */
+        const val WINDOW_MILLIS = 10 * 60 * 1000L
     }
 }
