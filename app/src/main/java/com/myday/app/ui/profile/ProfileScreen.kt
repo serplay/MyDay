@@ -79,9 +79,12 @@ import java.time.format.FormatStyle
 
 class ProfileViewModel(private val container: AppContainer) : ViewModel() {
     val reminder = container.settings.reminder.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val darkTheme = container.settings.darkTheme
     val busy = MutableStateFlow(false)
     val message = MutableStateFlow<Int?>(null)
     val staged = MutableStateFlow<StagedBackup?>(null)
+
+    fun setDarkTheme(on: Boolean) { container.scope.launch { container.setDarkTheme(on) } }
 
     fun setReminder(enabled: Boolean, time: LocalTime) {
         container.scope.launch {
@@ -175,6 +178,13 @@ fun ProfileScreen(model: ProfileViewModel) {
             Arrangement.spacedBy(12.dp),
         ) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Section {
+                val dark by model.darkTheme.collectAsStateWithLifecycle()
+                SettingRow(
+                    Modifier.toggleable(dark, role = Role.Switch, onValueChange = model::setDarkTheme),
+                    stringResource(R.string.dark_theme),
+                ) { Switch(dark, null) }
+            }
             Section {
                 val on = reminder?.enabled == true
                 SettingRow(

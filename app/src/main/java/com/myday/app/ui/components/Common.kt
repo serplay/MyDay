@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +43,8 @@ import com.myday.app.R
 import com.myday.app.data.Category
 import com.myday.app.data.Entry
 import com.myday.app.ui.theme.IconGrey
+import com.myday.app.ui.theme.isDark
+import com.myday.app.ui.theme.visibleOn
 import java.time.LocalDate
 
 @Composable
@@ -58,7 +59,7 @@ fun IconAction(@DrawableRes icon: Int, @StringRes label: Int, enabled: Boolean =
 
 @Composable
 fun Swatch(color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) =
-    Box(modifier.size(size).background(color, RoundedCornerShape(size * 0.25f)))
+    Box(modifier.size(size).background(color.visibleOn(isDark), RoundedCornerShape(size * 0.25f)))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,18 +68,10 @@ fun ScreenBar(title: String, onBack: (() -> Unit)?, actions: @Composable () -> U
         title = { Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { if (onBack != null) IconAction(R.drawable.ic_chevron_left, R.string.back, onClick = onBack) },
         actions = { actions() },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+        // The bar animates its own colour with a lag, which shows when the theme changes.
+        modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+        colors = TopAppBarDefaults.topAppBarColors(Color.Transparent, Color.Transparent),
     )
-
-@Composable
-fun YearSwitcher(year: Int, maxYear: Int, onYear: (Int) -> Unit) =
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconAction(R.drawable.ic_chevron_left, R.string.previous_year, enabled = year > MIN_YEAR) { onYear(year - 1) }
-        Text(year.toString(), style = MaterialTheme.typography.titleMedium)
-        IconAction(R.drawable.ic_chevron_right, R.string.next_year, enabled = year < maxYear) { onYear(year + 1) }
-    }
-
-const val MIN_YEAR = 2000
 
 @Composable
 fun EmptyState(text: String, modifier: Modifier = Modifier, title: String? = null, action: @Composable () -> Unit = {}) =

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +37,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.myday.app.ui.theme.EmptyCell
 import com.myday.app.ui.theme.Ink
+import com.myday.app.ui.theme.inkOn
+import com.myday.app.ui.theme.isDark
+import com.myday.app.ui.theme.visibleOn
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -53,13 +56,16 @@ fun MonthCalendar(
     describe: (LocalDate) -> String,
     onDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
 ) {
+    val empty = EmptyCell
+    val outline = Ink
+    val dark = isDark
     val locale = LocalConfiguration.current.locales[0]
     val firstDay = remember(locale) { WeekFields.of(locale).firstDayOfWeek }
     val weekdays = remember(firstDay) { (0L..6L).map { firstDay.plus(it) } }
     val monthFormat = remember(locale) { DateTimeFormatter.ofPattern("LLLL yyyy", locale) }
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale) }
-    val listState = rememberLazyListState(if (year == today.year) today.monthValue - 1 else 0)
 
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp).clearAndSetSemantics { }) {
@@ -101,7 +107,7 @@ fun MonthCalendar(
                                         .clickable(enabled = date <= today) { onDay(date) }
                                         .drawBehind {
                                             val side = size.width * pop.value
-                                            drawDayCell(shown, Offset((size.width - side) / 2, (size.width - side) / 2), side, date == today)
+                                            drawDayCell(shown, Offset((size.width - side) / 2, (size.width - side) / 2), side, empty, outline.takeIf { date == today }, dark)
                                         }
                                         .semantics { contentDescription = label },
                                     Alignment.Center,
@@ -109,7 +115,7 @@ fun MonthCalendar(
                                     Text(
                                         day.toString(),
                                         Modifier.clearAndSetSemantics { },
-                                        color = if ((fill.firstOrNull() ?: EmptyCell).luminance() < 0.18f) Color.White else Ink,
+                                        color = inkOn(fill.firstOrNull()?.visibleOn(dark) ?: empty),
                                         style = MaterialTheme.typography.labelMedium,
                                     )
                                 }

@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
@@ -46,29 +49,36 @@ import com.myday.app.ui.components.BarChart
 import com.myday.app.ui.components.ChartItem
 import com.myday.app.ui.components.Glide
 import com.myday.app.ui.components.IconAction
+import com.myday.app.ui.components.PagerSwitcher
 import com.myday.app.ui.components.PieChart
 import com.myday.app.ui.components.ScreenBar
 import com.myday.app.ui.components.SlideSwap
 import com.myday.app.ui.components.Swatch
 import com.myday.app.ui.components.composeColor
 import com.myday.app.ui.components.popIn
+import com.myday.app.ui.components.rememberIntro
+import com.myday.app.ui.theme.isDark
+import com.myday.app.ui.theme.visibleOn
 import com.myday.app.ui.tracker.TrackerViewModel
-import kotlin.math.roundToInt
+import java.time.DayOfWeek
 import java.time.Month
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun StatsScreen(model: TrackerViewModel, onBack: () -> Unit) {
     val state = model.state.collectAsStateWithLifecycle().value
     val row = state?.row
+    val year = model.startYear
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var forward by remember { mutableStateOf(true) }
     val tabs = listOf(R.string.tab_overview, R.string.tab_pie, R.string.tab_by_day, R.string.tab_by_month)
 
-    Scaffold(topBar = { ScreenBar(state?.year?.toString().orEmpty(), onBack) }) { padding ->
+    Scaffold(topBar = { ScreenBar(year.toString(), onBack) }) { padding ->
         if (state == null || row == null) return@Scaffold
-        val stats = remember(state) { StatsCalculator(state.entries.map { LoggedDay(it.date, it.categoryId) }) }
+        val stats = remember(state) { StatsCalculator(state.entries[year].orEmpty().map { LoggedDay(it.date, it.categoryId) }) }
         Surface(Modifier.fillMaxSize().padding(padding).padding(12.dp), shape = MaterialTheme.shapes.medium) {
             Column {
                 Text(
@@ -87,7 +97,7 @@ fun StatsScreen(model: TrackerViewModel, onBack: () -> Unit) {
                 ) {
                     if (stats.total == 0) {
                         Text(
-                            stringResource(R.string.stats_empty, state.year),
+                            stringResource(R.string.stats_empty, year),
                             Modifier.padding(top = 48.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -131,9 +141,10 @@ private fun Overview(categories: List<Category>, stats: StatsCalculator) {
 
 @Composable
 private fun Pie(categories: List<Category>, stats: StatsCalculator) {
+    val dark = isDark
     val locale = LocalConfiguration.current.locales[0]
     PieChart(
-        categories.map { ChartItem(it.name, it.composeColor, stats.count(it.id)) },
+        categories.map { ChartItem(it.name, it.composeColor.visibleOn(dark), stats.count(it.id)) },
         locale,
         Modifier.fillMaxWidth().height(280.dp),
     )
@@ -163,17 +174,31 @@ private fun CountUp(value: Int, index: Int) {
     )
 }
 
+/** Enough repeated weeks to swipe on after Sunday in either direction. */
+private const val WEEK_PAGES = 7 * 1000
+
 @Composable
 private fun ByWeekday(categories: List<Category>, stats: StatsCalculator) {
     val locale = LocalConfiguration.current.locales[0]
-    var index by rememberSaveable { mutableIntStateOf(0) }
-    val day = WeekFields.of(locale).firstDayOfWeek.plus(index.toLong())
+    val dark = isDark
+    val firstDay = WeekFields.of(locale).firstDayOfWeek
+    val pager = rememberPagerState(WEEK_PAGES / 2) { WEEK_PAGES }
+    val intro = rememberIntro(pager)
+    // One scale for the whole week, so days can be compared while swiping.
+    val max = remember(stats, categories) { DayOfWeek.entries.maxOf { day -> categories.maxOf { stats.countOn(day, it.id) } } }
     Text(stringResource(R.string.by_weekday_title), style = MaterialTheme.typography.titleSmall)
-    Stepper(day.getDisplayName(TextStyle.FULL_STANDALONE, locale)) { index = Math.floorMod(index + it, 7) }
-    BarChart(
-        categories.map { ChartItem(it.name, it.composeColor, stats.countOn(day, it.id)) },
-        Modifier.fillMaxWidth().height(260.dp),
-    )
+    PagerSwitcher(pager, R.string.previous, R.string.next, Modifier.fillMaxWidth(), LocalTextStyle.current) {
+        firstDay.plus((it % 7).toLong()).getDisplayName(TextStyle.FULL_STANDALONE, locale)
+    }
+    HorizontalPager(pager, Modifier.fillMaxWidth(), pageSpacing = 16.dp) { page ->
+        val day = firstDay.plus((page % 7).toLong())
+        BarChart(
+            categories.map { ChartItem(it.name, it.composeColor.visibleOn(dark), stats.countOn(day, it.id)) },
+            Modifier.fillMaxWidth().height(260.dp),
+            max,
+            remember { intro(page) },
+        ) { 1f - 0.45f * abs(pager.getOffsetDistanceInPages(page)).coerceAtMost(1f) }
+    }
 }
 
 @Composable
@@ -184,5 +209,5 @@ private fun ByMonth(categories: List<Category>, stats: StatsCalculator) {
     val months = remember(locale) { Month.entries.map { it.getDisplayName(TextStyle.SHORT_STANDALONE, locale) } }
     Text(stringResource(R.string.by_month_title), style = MaterialTheme.typography.titleSmall)
     Stepper(category.name) { index = Math.floorMod(index + it, categories.size) }
-    AreaChart(stats.byMonth(category.id), months, category.composeColor, Modifier.fillMaxWidth().height(260.dp))
+    AreaChart(stats.byMonth(category.id), months, category.composeColor.visibleOn(isDark), Modifier.fillMaxWidth().height(260.dp))
 }

@@ -46,6 +46,12 @@ class AppContainer(context: Context) {
 
     val photos = PhotoStore(context)
     val settings = SettingsStore(context)
+
+    suspend fun setDarkTheme(on: Boolean) {
+        settings.setDarkTheme(on)
+        refreshWidgets()
+    }
+
     val repository = TrackerRepository(db, photos, refreshWidgets)
     val backup = BackupManager(context, db, photos, refreshWidgets)
     val reminders = ReminderScheduler(context)

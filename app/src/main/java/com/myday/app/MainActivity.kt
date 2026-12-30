@@ -3,6 +3,7 @@ package com.myday.app
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -34,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -55,25 +57,24 @@ import com.myday.app.ui.stats.StatsScreen
 import com.myday.app.ui.templates.EditorScreen
 import com.myday.app.ui.templates.EditorViewModel
 import com.myday.app.ui.templates.TemplatesScreen
+import com.myday.app.ui.theme.FaintLine
 import com.myday.app.ui.theme.Leaf
 import com.myday.app.ui.theme.MyDayTheme
 import com.myday.app.ui.tracker.TrackerListScreen
 import com.myday.app.ui.tracker.TrackerScreen
 import com.myday.app.ui.tracker.TrackerViewModel
-import kotlinx.serialization.Serializable
 import java.time.LocalDate
+import kotlinx.serialization.Serializable
 
 class MainActivity : ComponentActivity() {
     /** Tracker requested by a widget tap, until navigation has handled it. */
     private var requestedTracker by mutableStateOf<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The app is light-only, so system bar icons stay dark even in system dark mode.
-        val bars = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-        enableEdgeToEdge(bars, bars)
+        if (container.settings.darkTheme.value) setTheme(R.style.Theme_MyDay_Dark)
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) requestedTracker = trackerIn(intent)
-        setContent { MyDayTheme { MyDayNavigation(requestedTracker) { requestedTracker = null } } }
+        setContent { AppTheme { MyDayNavigation(requestedTracker) { requestedTracker = null } } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -91,6 +92,22 @@ class MainActivity : ComponentActivity() {
             .setData("myday://tracker/$trackerId".toUri())
             .putExtra(EXTRA_TRACKER, trackerId)
     }
+}
+
+/** App theme from settings, with matching system bars and start-up window. */
+@Composable
+fun ComponentActivity.AppTheme(content: @Composable () -> Unit) {
+    val dark by container.settings.darkTheme.collectAsStateWithLifecycle()
+    LaunchedEffect(dark) {
+        // Follows the app's own setting, not the system's dark mode.
+        val bars = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
+        window.setBackgroundDrawableResource(if (dark) R.color.background_dark else R.color.background)
+        if (Build.VERSION.SDK_INT >= 31) {
+            splashScreen.setSplashScreenTheme(if (dark) R.style.Theme_MyDay_Dark else R.style.Theme_MyDay)
+        }
+    }
+    MyDayTheme(dark, content)
 }
 
 @Serializable object HomeRoute
@@ -196,7 +213,7 @@ private fun BottomBar(nav: NavHostController) {
             },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Leaf,
-                unselectedIconColor = androidx.compose.ui.graphics.Color(0xFFBDBDBD),
+                unselectedIconColor = FaintLine,
                 indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
             ),
         )

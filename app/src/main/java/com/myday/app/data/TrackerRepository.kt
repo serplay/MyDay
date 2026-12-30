@@ -20,8 +20,8 @@ class TrackerRepository(
     fun tracker(id: Long): Flow<TrackerRow?> = dao.observeTracker(id)
     suspend fun trackerNow(id: Long): TrackerRow? = dao.tracker(id)
 
-    fun entries(year: Int): Flow<List<Entry>> =
-        dao.observeEntries(LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31))
+    fun entries(years: IntRange): Flow<List<Entry>> =
+        dao.observeEntries(LocalDate.of(years.first, 1, 1), LocalDate.of(years.last, 12, 31))
 
     fun entries(trackerId: Long, year: Int): Flow<List<Entry>> =
         dao.observeEntries(trackerId, LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31))

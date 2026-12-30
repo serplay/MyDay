@@ -49,20 +49,19 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.myday.app.domain.StatsCalculator
 import com.myday.app.domain.sliceAt
+import com.myday.app.ui.theme.EmptyCell
+import com.myday.app.ui.theme.FaintLine
 import com.myday.app.ui.theme.Ink
-import kotlinx.coroutines.launch
+import com.myday.app.ui.theme.MutedInk
+import com.myday.app.ui.theme.isDark
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.launch
 
 data class ChartItem(val label: String, val color: Color, val value: Int)
-
-private val GridLine = Color(0xFFE6E6E6)
-private val Axis = Color(0xFFBDBDBD)
-private val Leader = Color(0xFFA8A8A8)
-private val MutedInk = Color(0xFF6A6A6A)
 
 fun percentText(percent: Double, locale: Locale): String =
     NumberFormat.getPercentInstance(locale).apply {
@@ -83,6 +82,7 @@ fun PieChart(items: List<ChartItem>, locale: Locale, modifier: Modifier = Modifi
     val style = MaterialTheme.typography.labelMedium.copy(color = Ink)
     val numberStyle = MaterialTheme.typography.headlineSmall.copy(color = Ink, fontWeight = FontWeight.Bold)
     val nameStyle = MaterialTheme.typography.labelSmall.copy(color = MutedInk, textAlign = TextAlign.Center)
+    val leader = FaintLine
     val slices = items.filter { it.value > 0 }
     val total = slices.sumOf { it.value }
 
@@ -156,8 +156,8 @@ fun PieChart(items: List<ChartItem>, locale: Locale, modifier: Modifier = Modifi
                 val x = if (right) size.width - text.size.width else 0f
                 val lineEnd = if (right) x - 4.dp.toPx() else text.size.width + 4.dp.toPx()
                 val elbow = Offset(center.x + (if (right) 1 else -1) * (radius + 14.dp.toPx()), ys[i])
-                drawLine(Leader, edge, elbow, 1.dp.toPx(), alpha = labelAlpha)
-                drawLine(Leader, elbow, Offset(lineEnd, ys[i]), 1.dp.toPx(), alpha = labelAlpha)
+                drawLine(leader, edge, elbow, 1.dp.toPx(), alpha = labelAlpha)
+                drawLine(leader, elbow, Offset(lineEnd, ys[i]), 1.dp.toPx(), alpha = labelAlpha)
                 drawText(text, topLeft = Offset(x, ys[i] - text.size.height / 2f), alpha = labelAlpha)
             }
         }
@@ -167,7 +167,7 @@ fun PieChart(items: List<ChartItem>, locale: Locale, modifier: Modifier = Modifi
 private fun pieRadius(size: Size) = minOf(size.width * 0.28f, size.height * 0.4f)
 
 /** Plot area inside the axes, after drawing the scale and grid lines. */
-private fun DrawScope.drawAxes(ticks: List<Int>, measurer: TextMeasurer, style: TextStyle): Rect {
+private fun DrawScope.drawAxes(ticks: List<Int>, measurer: TextMeasurer, style: TextStyle, grid: Color, axis: Color): Rect {
     val scale = ticks.map { measurer.measure(it.toString(), style) }
     val left = scale.maxOf { it.size.width } + 8.dp.toPx()
     val line = scale.first().size.height.toFloat()
@@ -175,17 +175,17 @@ private fun DrawScope.drawAxes(ticks: List<Int>, measurer: TextMeasurer, style: 
     val dash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))
     ticks.forEachIndexed { i, _ ->
         val y = plot.bottom - plot.height * i / (ticks.size - 1)
-        if (i > 0) drawLine(GridLine, Offset(plot.left, y), Offset(plot.right, y), 1.dp.toPx(), pathEffect = dash)
+        if (i > 0) drawLine(grid, Offset(plot.left, y), Offset(plot.right, y), 1.dp.toPx(), pathEffect = dash)
         drawText(scale[i], topLeft = Offset(left - 8.dp.toPx() - scale[i].size.width, y - line / 2))
     }
-    drawLine(Axis, plot.bottomLeft, plot.bottomRight, 1.dp.toPx())
+    drawLine(axis, plot.bottomLeft, plot.bottomRight, 1.dp.toPx())
     return plot
 }
 
 /** Heights as fractions of the axis, springing from their previous value to the new one, left to right. */
 @Composable
-private fun animatedFractions(values: List<Int>, axisMax: Int, stepMillis: Int, damping: Float): List<Animatable<Float, AnimationVector1D>> {
-    val fractions = remember(values.size) { List(values.size) { Animatable(0f) } }
+private fun animatedFractions(values: List<Int>, axisMax: Int, stepMillis: Int, damping: Float, intro: Boolean = true): List<Animatable<Float, AnimationVector1D>> {
+    val fractions = remember(values.size) { List(values.size) { Animatable(if (intro) 0f else values[it].toFloat() / axisMax) } }
     LaunchedEffect(values, axisMax) {
         // The stagger lives in one clock instead of delay(), so the system animation scale applies to it.
         val clock = Animatable(0f)
@@ -203,15 +203,27 @@ private fun animatedFractions(values: List<Int>, axisMax: Int, stepMillis: Int, 
     return fractions
 }
 
-/** Bars grow out of the baseline. Tapping one brings it forward and fades the rest. */
+/**
+ * Bars grow out of the baseline. Tapping one brings it forward and fades the rest.
+ * Inside a pager, [max] keeps one scale for all pages, [intro] is off for pages that are swiped in,
+ * and [rise] lets the bars grow with the finger.
+ */
 @Composable
-fun BarChart(items: List<ChartItem>, modifier: Modifier = Modifier) {
+fun BarChart(
+    items: List<ChartItem>,
+    modifier: Modifier = Modifier,
+    max: Int = items.maxOfOrNull { it.value } ?: 0,
+    intro: Boolean = true,
+    rise: () -> Float = { 1f },
+) {
+    val grid = EmptyCell
+    val axis = FaintLine
     val measurer = rememberTextMeasurer()
     val haptics = LocalHapticFeedback.current
     val style = MaterialTheme.typography.labelSmall.copy(color = MutedInk, textAlign = TextAlign.Center)
     val valueStyle = MaterialTheme.typography.labelMedium.copy(color = Ink, fontWeight = FontWeight.SemiBold)
-    val ticks = StatsCalculator.axisTicks(items.maxOfOrNull { it.value } ?: 0)
-    val fractions = animatedFractions(items.map { it.value }, ticks.last(), 45, 0.62f)
+    val ticks = StatsCalculator.axisTicks(max)
+    val fractions = animatedFractions(items.map { it.value }, ticks.last(), 45, 0.62f, intro)
     var selected by remember(items.size) { mutableStateOf<Int?>(null) }
     val focus = items.indices.map { animateFloatAsState(if (it == selected) 1f else 0f, bouncy(), label = "focus") }
     val dim by animateFloatAsState(if (selected == null) 0f else 1f, tween(200), label = "dim")
@@ -226,13 +238,13 @@ fun BarChart(items: List<ChartItem>, modifier: Modifier = Modifier) {
     }
     Canvas(modifier.then(tap).semantics { contentDescription = describe(items) }) {
         if (items.isEmpty()) return@Canvas
-        val plot = drawAxes(ticks, measurer, style)
+        val plot = drawAxes(ticks, measurer, style, grid, axis)
         plotLeft = plot.left
         val slot = plot.width / items.size
         val bar = minOf(slot * 0.62f, 40.dp.toPx())
         items.forEachIndexed { i, item ->
             val x = plot.left + slot * (i + 0.5f)
-            val height = (plot.height * fractions[i].value).coerceAtLeast(0f)
+            val height = (plot.height * fractions[i].value * rise()).coerceAtLeast(0f)
             val top = plot.bottom - height
             val lifted = focus[i].value
             val alpha = 1f - 0.6f * dim * (1f - lifted.coerceIn(0f, 1f))
@@ -258,10 +270,15 @@ fun BarChart(items: List<ChartItem>, modifier: Modifier = Modifier) {
 /** Year line drawn from left to right. Tap or drag across it to read a single month. */
 @Composable
 fun AreaChart(values: List<Int>, labels: List<String>, color: Color, modifier: Modifier = Modifier) {
+    val grid = EmptyCell
+    val axis = FaintLine
+    val surface = MaterialTheme.colorScheme.surface
+    val dark = isDark
+    val tipFill = MaterialTheme.colorScheme.inverseSurface
     val measurer = rememberTextMeasurer()
     val haptics = LocalHapticFeedback.current
     val style = MaterialTheme.typography.labelSmall.copy(color = MutedInk)
-    val tipStyle = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.SemiBold)
+    val tipStyle = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.inverseOnSurface, fontWeight = FontWeight.SemiBold)
     val ticks = StatsCalculator.axisTicks(values.maxOrNull() ?: 0)
     // Overshoot would dip the line below zero, so this one lands without a bounce.
     val fractions = animatedFractions(values, ticks.last(), 0, 1f)
@@ -288,7 +305,7 @@ fun AreaChart(values: List<Int>, labels: List<String>, color: Color, modifier: M
             }
         }
     Canvas(modifier.then(touch).semantics { contentDescription = summary }) {
-        val plot = drawAxes(ticks, measurer, style)
+        val plot = drawAxes(ticks, measurer, style, grid, axis)
         plotLeft = plot.left
         val slot = plot.width / values.size
         val points = fractions.mapIndexed { i, f ->
@@ -303,10 +320,10 @@ fun AreaChart(values: List<Int>, labels: List<String>, color: Color, modifier: M
             lineTo(points.first().x, plot.bottom)
             close()
         }
-        // A darker edge keeps pale category colours readable on white.
-        val edge = lerp(tint, Color.Black, 0.28f)
+        // Pale category colours need a darker edge on white, and a lighter one on dark.
+        val edge = if (dark) lerp(tint, Color.White, 0.2f) else lerp(tint, Color.Black, 0.28f)
         clipRect(right = plot.left + plot.width * reveal.value) {
-            drawPath(area, tint, alpha = 0.55f)
+            drawPath(area, tint, alpha = if (dark) 0.3f else 0.55f)
             drawPath(line, edge, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         labels.forEachIndexed { i, label ->
@@ -317,14 +334,14 @@ fun AreaChart(values: List<Int>, labels: List<String>, color: Color, modifier: M
         }
         selected?.let { i ->
             val p = points[i]
-            drawLine(Axis, Offset(p.x, plot.top), Offset(p.x, plot.bottom), 1.dp.toPx())
-            drawCircle(Color.White, 7.dp.toPx() * marker, p)
+            drawLine(axis, Offset(p.x, plot.top), Offset(p.x, plot.bottom), 1.dp.toPx())
+            drawCircle(surface, 7.dp.toPx() * marker, p)
             drawCircle(edge, 5.dp.toPx() * marker, p)
             val tip = measurer.measure("${labels[i]}: ${values[i]}", tipStyle)
             val pad = 8.dp.toPx()
             val box = Size(tip.size.width + 2 * pad, tip.size.height + pad)
             val x = (p.x - box.width / 2).coerceIn(plot.left, (plot.right - box.width).coerceAtLeast(plot.left))
-            drawRoundRect(Ink, Offset(x, 0f), box, CornerRadius(8.dp.toPx()))
+            drawRoundRect(tipFill, Offset(x, 0f), box, CornerRadius(8.dp.toPx()))
             drawText(tip, topLeft = Offset(x + pad, pad / 2))
         }
     }

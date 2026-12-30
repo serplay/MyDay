@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import com.myday.app.R
 import com.myday.app.ui.theme.Ink
 import com.myday.app.ui.theme.Palette
+import com.myday.app.ui.theme.isDark
+import com.myday.app.ui.theme.visibleOn
 
 /** Adds a category, or edits one when [name] is not null. */
 @Composable
@@ -71,9 +73,9 @@ fun CategoryDialog(
                                 .semantics { contentDescription = label }
                                 .padding(5.dp)
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(Color(c))
+                                .background(Color(c).visibleOn(isDark))
                                 .then(
-                                    if (c == selected) Modifier.border(BorderStroke(2.5.dp, if (c == 0xFF1B0A24) Color.Gray else Ink), RoundedCornerShape(9.dp))
+                                    if (c == selected) Modifier.border(BorderStroke(2.5.dp, if (c == 0xFF1B0A24 && !isDark) Color.Gray else Ink), RoundedCornerShape(9.dp))
                                     else Modifier,
                                 ),
                         )

@@ -41,6 +41,8 @@ import com.myday.app.domain.GridGeometry
 import com.myday.app.domain.YearGrid
 import com.myday.app.ui.theme.EmptyCell
 import com.myday.app.ui.theme.Ink
+import com.myday.app.ui.theme.isDark
+import com.myday.app.ui.theme.visibleOn
 import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
@@ -57,6 +59,7 @@ fun YearGridCanvas(
     today: LocalDate,
     modifier: Modifier = Modifier,
     labels: Boolean = false,
+    intro: Boolean = labels,
     onDay: ((LocalDate) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
@@ -67,7 +70,7 @@ fun YearGridCanvas(
     val style = MaterialTheme.typography.labelSmall.copy(color = Ink)
 
     // The large grid fills in as a diagonal wave per year; a day edited afterwards pops on its own.
-    val wave = remember(year) { Animatable(if (labels) 0f else 1f) }
+    val wave = remember(year) { Animatable(if (intro) 0f else 1f) }
     LaunchedEffect(year) { wave.animateTo(1f, tween(900, easing = Glide)) }
     val pop = remember { Animatable(1f) }
     val shown = remember(year) { mutableStateOf(colors) }
@@ -82,6 +85,9 @@ fun YearGridCanvas(
         if (labels && edited.isNotEmpty()) pop.animateTo(1f, bouncy())
     }
 
+    val empty = EmptyCell
+    val outline = Ink
+    val dark = isDark
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val geometry = remember(maxWidth, density, labels) {
             with(density) {
@@ -125,7 +131,7 @@ fun YearGridCanvas(
                 if (scale <= 0f) continue
                 val size = geometry.cell * scale
                 val inset = (geometry.cell - size) / 2
-                drawDayCell(shown.value[date].orEmpty(), Offset(geometry.left(m) + inset, geometry.top(d) + inset), size, labels && date == today)
+                drawDayCell(shown.value[date].orEmpty(), Offset(geometry.left(m) + inset, geometry.top(d) + inset), size, empty, outline.takeIf { labels && date == today }, dark)
             }
         }
     }
@@ -135,17 +141,17 @@ fun monthLetter(month: Int, locale: Locale): String =
     Month.of(month).getDisplayName(TextStyle.NARROW_STANDALONE, locale).uppercase(locale)
 
 /** One rounded day square, split into vertical stripes when it has several colours. */
-fun DrawScope.drawDayCell(colors: List<Color>, topLeft: Offset, size: Float, outlined: Boolean) {
+fun DrawScope.drawDayCell(colors: List<Color>, topLeft: Offset, size: Float, empty: Color, outline: Color?, dark: Boolean) {
     val radius = CornerRadius(size * 0.25f)
     val square = Size(size, size)
     if (colors.size <= 1) {
-        drawRoundRect(colors.firstOrNull() ?: EmptyCell, topLeft, square, radius)
+        drawRoundRect(colors.firstOrNull()?.visibleOn(dark) ?: empty, topLeft, square, radius)
     } else {
         val shape = Path().apply { addRoundRect(RoundRect(topLeft.x, topLeft.y, topLeft.x + size, topLeft.y + size, radius)) }
         clipPath(shape) {
             val stripe = size / colors.size
-            colors.forEachIndexed { i, c -> drawRect(c, topLeft + Offset(i * stripe, 0f), Size(stripe + 0.5f, size)) }
+            colors.forEachIndexed { i, c -> drawRect(c.visibleOn(dark), topLeft + Offset(i * stripe, 0f), Size(stripe + 0.5f, size)) }
         }
     }
-    if (outlined) drawRoundRect(Ink, topLeft, square, radius, Stroke(1.5.dp.toPx()))
+    if (outline != null) drawRoundRect(outline, topLeft, square, radius, Stroke(1.5.dp.toPx()))
 }

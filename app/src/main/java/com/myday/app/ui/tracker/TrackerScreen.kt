@@ -1,5 +1,6 @@
 package com.myday.app.ui.tracker
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -56,6 +60,7 @@ import com.myday.app.ui.components.ConfirmDialog
 import com.myday.app.ui.components.GRID_HEADER_HEIGHT
 import com.myday.app.ui.components.GRID_LABEL_WIDTH
 import com.myday.app.ui.components.IconAction
+import com.myday.app.ui.components.MIN_YEAR
 import com.myday.app.ui.components.MonthCalendar
 import com.myday.app.ui.components.SlideSwap
 import com.myday.app.ui.components.Swatch
@@ -65,44 +70,46 @@ import com.myday.app.ui.components.composeColor
 import com.myday.app.ui.components.dayColors
 import com.myday.app.ui.components.popIn
 import com.myday.app.ui.components.pressScale
+import com.myday.app.ui.components.rememberIntro
 import com.myday.app.ui.components.rememberToday
+import com.myday.app.ui.components.rememberYearPager
+import com.myday.app.ui.components.showYear
+import com.myday.app.ui.components.year
 import com.myday.app.ui.dayentry.DayEntrySheet
 import com.myday.app.ui.theme.Palette
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
-/** [row] is null once the tracker no longer exists. */
+/** [row] is null once the tracker no longer exists. Both maps are keyed by year. */
 data class TrackerState(
     val row: TrackerRow?,
-    val year: Int,
-    val entries: List<Entry>,
-    val days: Map<LocalDate, List<Color>>,
+    val entries: Map<Int, List<Entry>>,
+    val days: Map<Int, Map<LocalDate, List<Color>>>,
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class TrackerViewModel(private val container: AppContainer, private val trackerId: Long, startYear: Int) : ViewModel() {
+class TrackerViewModel(private val container: AppContainer, private val trackerId: Long, val startYear: Int) : ViewModel() {
     private val repo = container.repository
-    private val year = MutableStateFlow(startYear)
     private val undoStack = MutableStateFlow<List<Pair<LocalDate, Set<Long>>>>(emptyList())
 
-    val state: StateFlow<TrackerState?> = year.flatMapLatest { y -> repo.entries(trackerId, y).map { y to it } }
-        .combine(repo.tracker(trackerId)) { (y, entries), row ->
-            TrackerState(row, y, entries, dayColors(entries, row?.categories.orEmpty()))
+    /** All years at once, so swiping between them never waits for data. */
+    val state: StateFlow<TrackerState?> = repo.allEntries(trackerId)
+        .combine(repo.tracker(trackerId)) { all, row ->
+            val entries = all.groupBy { it.date.year }
+            TrackerState(row, entries, entries.mapValues { (_, inYear) -> dayColors(inYear, row?.categories.orEmpty()) })
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val canUndo: StateFlow<Boolean> = undoStack.map { it.isNotEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    fun showYear(value: Int) { year.value = value }
 
     fun setDay(date: LocalDate, categories: Set<Long>) {
         container.scope.launch {
@@ -111,12 +118,12 @@ class TrackerViewModel(private val container: AppContainer, private val trackerI
         }
     }
 
-    /** Reverts the latest day change and shows the year it belongs to. */
-    fun undo() {
-        val (date, categories) = undoStack.value.lastOrNull() ?: return
+    /** Reverts the latest day change and returns the year it belongs to. */
+    fun undo(): Int? {
+        val (date, categories) = undoStack.value.lastOrNull() ?: return null
         undoStack.value = undoStack.value.dropLast(1)
-        year.value = date.year
         container.scope.launch { repo.setDay(trackerId, date, categories) }
+        return date.year
     }
 
     fun saveCategory(existing: Category?, name: String, color: Long) {
@@ -145,6 +152,11 @@ fun TrackerScreen(
     val canUndo by model.canUndo.collectAsStateWithLifecycle()
     val today = rememberToday()
     val scope = rememberCoroutineScope()
+    val pager = rememberYearPager(model.startYear, today.year)
+    val intro = rememberIntro(pager)
+    val yearScroll = rememberScrollState()
+    // Month shown in the calendar; swiping to another year stays on it.
+    var topMonth by rememberSaveable { mutableStateOf(today.monthValue - 1 to 0) }
 
     var calendar by rememberSaveable { mutableStateOf(false) }
     var openDay by rememberSaveable { mutableStateOf<LocalDate?>(null) }
@@ -171,14 +183,16 @@ fun TrackerScreen(
                 },
                 navigationIcon = { IconAction(R.drawable.ic_chevron_left, R.string.back, onClick = onBack) },
                 actions = {
-                    IconAction(R.drawable.ic_undo, R.string.undo, enabled = canUndo, onClick = model::undo)
+                    IconAction(R.drawable.ic_undo, R.string.undo, enabled = canUndo) {
+                        model.undo()?.let { scope.launch { pager.showYear(it) } }
+                    }
                     if (calendar) IconAction(R.drawable.ic_grid, R.string.show_year) { calendar = false }
                     else IconAction(R.drawable.ic_calendar, R.string.show_calendar) { calendar = true }
-                    IconAction(R.drawable.ic_chart, R.string.statistics) { state?.let { onStats(it.year) } }
+                    IconAction(R.drawable.ic_chart, R.string.statistics) { onStats(pager.year) }
                     IconAction(R.drawable.ic_more, R.string.more) { menu = true }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text(stringResource(R.string.notes_and_images)) }, { menu = false; onNotes() })
-                        DropdownMenuItem({ Text(stringResource(R.string.goals)) }, { menu = false; state?.let { onGoals(it.year) } })
+                        DropdownMenuItem({ Text(stringResource(R.string.goals)) }, { menu = false; onGoals(pager.year) })
                         DropdownMenuItem({ Text(stringResource(R.string.edit_tracker)) }, { menu = false; onEdit() })
                         DropdownMenuItem(
                             { Text(stringResource(R.string.delete_tracker), color = MaterialTheme.colorScheme.error) },
@@ -186,7 +200,9 @@ fun TrackerScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                // The bar animates its own colour with a lag, which shows when the theme changes.
+                modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(Color.Transparent, Color.Transparent),
             )
         },
         floatingActionButton = {
@@ -196,7 +212,7 @@ fun TrackerScreen(
                     { openDay = today },
                     Modifier.pressScale(press, 0.85f),
                     shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     interactionSource = press,
                 ) {
                     AppIcon(R.drawable.ic_add, stringResource(R.string.log_today))
@@ -211,37 +227,48 @@ fun TrackerScreen(
         ) {
             Column(Modifier.padding(start = 6.dp, end = 4.dp)) {
                 Box(Modifier.align(Alignment.CenterHorizontally)) {
-                    YearSwitcher(state.year, today.year, model::showYear)
+                    YearSwitcher(pager)
                 }
                 Row(Modifier.weight(1f)) {
-                    SlideSwap(calendar, forward = calendar, Modifier.weight(1f)) { month ->
-                        if (month) {
-                            val names = remember(state) {
-                                val byId = row.categories.associate { it.id to it.name }
-                                state.entries.groupBy({ it.date }, { byId[it.categoryId] })
-                                    .mapValues { (_, v) -> v.filterNotNull().joinToString() }
-                            }
-                            val empty = stringResource(R.string.not_logged)
-                            androidx.compose.runtime.key(state.year) {
+                    HorizontalPager(pager, Modifier.weight(1f), pageSpacing = 12.dp, key = { it }) { page ->
+                        val year = page + MIN_YEAR
+                        val days = state.days[year].orEmpty()
+                        val first = remember { intro(page) }
+                        SlideSwap(calendar, forward = calendar) { month ->
+                            if (month) {
+                                val names = remember(state) {
+                                    val byId = row.categories.associate { it.id to it.name }
+                                    state.entries[year].orEmpty().groupBy({ it.date }, { byId[it.categoryId] })
+                                        .mapValues { (_, v) -> v.filterNotNull().joinToString() }
+                                }
+                                val empty = stringResource(R.string.not_logged)
+                                val list = remember { LazyListState(topMonth.first, topMonth.second) }
+                                val current = pager.currentPage == page
+                                LaunchedEffect(current) {
+                                    if (current) snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collect { topMonth = it }
+                                    else snapshotFlow { topMonth }.collect { list.scrollToItem(it.first, it.second) }
+                                }
                                 MonthCalendar(
-                                    state.year, state.days, today,
+                                    year, days, today,
                                     { names[it].orEmpty().ifEmpty { empty } },
                                     { openDay = it },
                                     Modifier.padding(start = 6.dp),
+                                    list,
                                 )
-                            }
-                        } else {
-                            BoxWithConstraints(Modifier.fillMaxSize()) {
-                                // Shrink the grid to show the whole year at once, unless cells would get too small to tap.
-                                val fitted = GRID_LABEL_WIDTH + (maxHeight - GRID_HEADER_HEIGHT - 4.dp) / YearGrid.DAYS * YearGrid.MONTHS
-                                val gridWidth = minOf(fitted, maxWidth)
-                                val fits = fitted >= GRID_LABEL_WIDTH + 17.dp * YearGrid.MONTHS
-                                Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Alignment.TopCenter) {
-                                    YearGridCanvas(
-                                        state.year, state.days, today,
-                                        if (fits) Modifier.width(gridWidth) else Modifier,
-                                        labels = true,
-                                    ) { if (it <= today) openDay = it }
+                            } else {
+                                BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    // Shrink the grid to show the whole year at once, unless cells would get too small to tap.
+                                    val fitted = GRID_LABEL_WIDTH + (maxHeight - GRID_HEADER_HEIGHT - 4.dp) / YearGrid.DAYS * YearGrid.MONTHS
+                                    val gridWidth = minOf(fitted, maxWidth)
+                                    val fits = fitted >= GRID_LABEL_WIDTH + 17.dp * YearGrid.MONTHS
+                                    Box(Modifier.fillMaxSize().verticalScroll(yearScroll), Alignment.TopCenter) {
+                                        YearGridCanvas(
+                                            year, days, today,
+                                            if (fits) Modifier.width(gridWidth) else Modifier,
+                                            labels = true,
+                                            intro = first,
+                                        ) { if (it <= today) openDay = it }
+                                    }
                                 }
                             }
                         }

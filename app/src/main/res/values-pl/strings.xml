@@ -70,6 +70,7 @@
     <string name="goal_monthly">Co miesiąc</string>
     <string name="goal_reached">Cel osiągnięty</string>
     <string name="delete_goal_title">Usunąć ten cel?</string>
+    <string name="dark_theme">Ciemny motyw</string>
     <string name="reminder">Codzienne przypomnienie</string>
     <string name="reminder_time">Godzina przypomnienia</string>
     <string name="reminder_denied">Powiadomienia są wyłączone. Włącz je w ustawieniach systemu, aby otrzymywać przypomnienia.</string>

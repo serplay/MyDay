@@ -51,6 +51,7 @@ fun TrackerListScreen(model: HomeViewModel, onTracker: (Long, Int) -> Unit, onTe
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 itemsIndexed(state.tiles, key = { _, it -> it.row.tracker.id }) { i, tile ->
+                    val logged = tile.days[state.year].orEmpty().size
                     SoftCard(Modifier.animateItem().popIn(i), { onTracker(tile.row.tracker.id, state.year) }) {
                         Row(
                             Modifier.fillMaxWidth().padding(16.dp),
@@ -61,7 +62,7 @@ fun TrackerListScreen(model: HomeViewModel, onTracker: (Long, Int) -> Unit, onTe
                             Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                                 Text(tile.row.tracker.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    pluralStringResource(R.plurals.days_logged, tile.days.size, tile.days.size),
+                                    pluralStringResource(R.plurals.days_logged, logged, logged),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

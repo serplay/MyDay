@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -49,11 +50,12 @@ import com.myday.app.domain.YearGrid
 import com.myday.app.reminder.goAsync
 import com.myday.app.ui.components.dayColors
 import com.myday.app.ui.components.monthLetter
-import com.myday.app.ui.theme.EmptyCell
-import com.myday.app.ui.theme.Ink
-import kotlinx.coroutines.flow.combine
+import com.myday.app.ui.theme.DarkColors
+import com.myday.app.ui.theme.LightColors
+import com.myday.app.ui.theme.visibleOn
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.combine
 
 val TRACKER_KEY = longPreferencesKey("tracker")
 private val TODAY_KEY = longPreferencesKey("today")
@@ -75,23 +77,25 @@ abstract class TrackerWidget(private val months: Int) : GlanceAppWidget() {
             }
         }.collectAsState(null)
 
+        val dark by context.container.settings.darkTheme.collectAsState()
+        val scheme = if (dark) DarkColors else LightColors
         val shown = data
         val size = LocalSize.current
         Column(
             GlanceModifier.fillMaxSize()
-                .background(Color.White)
+                .background(scheme.surface)
                 .cornerRadius(22.dp)
                 .padding(12.dp)
                 .clickable(actionStartActivity(MainActivity.open(context, if (shown == null) 0 else trackerId))),
         ) {
-            val style = TextStyle(color = ColorProvider(Ink), fontSize = 14.sp)
+            val style = TextStyle(color = ColorProvider(scheme.onSurface), fontSize = 14.sp)
             if (shown == null) {
                 Text(context.getString(R.string.widget_missing), style = style)
             } else {
                 Text(shown.title, style = style, maxLines = 1)
                 val scale = context.resources.displayMetrics.density
                 val bitmap = drawGrid(
-                    context, shown.days, today,
+                    context, shown.days, today, scheme, dark,
                     width = ((size.width.value - 24) * scale).toInt().coerceAtLeast(1),
                     height = ((size.height.value - 24 - 22) * scale).toInt().coerceAtLeast(1),
                 )
@@ -102,7 +106,7 @@ abstract class TrackerWidget(private val months: Int) : GlanceAppWidget() {
     }
 
     /** Drawn as one image: RemoteViews has no split or outlined cells and limits children per row. */
-    private fun drawGrid(context: Context, days: Map<LocalDate, List<Color>>, today: LocalDate, width: Int, height: Int): Bitmap {
+    private fun drawGrid(context: Context, days: Map<LocalDate, List<Color>>, today: LocalDate, scheme: ColorScheme, dark: Boolean, width: Int, height: Int): Bitmap {
         val columns = YearGrid.widgetMonths(today, months)
         val rows = YearGrid.widgetDays(today)
         val locale = context.resources.configuration.locales[0]
@@ -116,10 +120,10 @@ abstract class TrackerWidget(private val months: Int) : GlanceAppWidget() {
         val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = cell * 0.07f
-            color = Ink.toArgb()
+            color = scheme.onSurface.toArgb()
         }
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Ink.toArgb()
+            color = scheme.onSurface.toArgb()
             textSize = pitch * 0.5f
             textAlign = Paint.Align.CENTER
         }
@@ -136,7 +140,7 @@ abstract class TrackerWidget(private val months: Int) : GlanceAppWidget() {
                 val y = pitch * (r + 1) + (pitch - cell) / 2
                 val box = RectF(x, y, x + cell, y + cell)
                 val radius = cell * 0.25f
-                val colors = days[date] ?: listOf(EmptyCell)
+                val colors = days[date]?.map { it.visibleOn(dark) } ?: listOf(scheme.outlineVariant)
                 canvas.save()
                 canvas.clipPath(Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) })
                 val stripe = cell / colors.size
